@@ -4,7 +4,7 @@ pipeline {
     options {
         disableConcurrentBuilds()
         buildDiscarder(logRotator(numToKeepStr: '15'))
-        timeout(time: 30, unit: 'MINUTES')
+        timeout(time: 45, unit: 'MINUTES')
     }
  
     triggers { githubPush() }
@@ -15,6 +15,21 @@ pipeline {
     }
  
     stages {
+        stage('Build JAR') {
+            steps {
+                sh '''
+                    mkdir -p "$HOME/.m2"
+                    docker run --rm \
+                        -u "$(id -u):$(id -g)" \
+                        -e MAVEN_CONFIG=/var/maven/.m2 \
+                        -v "$HOME/.m2:/var/maven/.m2" \
+                        -v "$WORKSPACE:/app" -w /app \
+                        maven:3.9-eclipse-temurin-17 \
+                        mvn -B -Duser.home=/var/maven clean package -DskipTests
+                '''
+            }
+        }
+ 
         stage('Build image') {
             steps {
                 sh 'docker build --pull -t $IMAGE:latest -t $IMAGE:$BUILD_NUMBER .'
@@ -49,8 +64,7 @@ pipeline {
     post {
         always {
             sh 'docker logout || true'
-            sh 'docker rmi "$IMAGE:$BUILD_NUMBER" || true'
-            sh 'docker image prune -f || true'
+            sh 'docker image prune -af --filter "until=72h" || true'
         }
     }
 }
